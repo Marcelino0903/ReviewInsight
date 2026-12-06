@@ -10,7 +10,10 @@ from modules.auth import register_user, login_user
 from modules.preprocessing import preprocess_texts
 
 
+# ==========================================
 # KONFIGURASI
+# ==========================================
+
 st.set_page_config(
     page_title="ReviewInsight",
     page_icon="📊",
@@ -20,6 +23,10 @@ st.set_page_config(
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_DIR = os.path.join(BASE_DIR, "models")
 
+
+# ==========================================
+# CSS
+# ==========================================
 
 st.markdown("""
 <style>
@@ -43,12 +50,21 @@ section[data-testid="stSidebar"] [data-testid="stRadio"] {
 """, unsafe_allow_html=True)
 
 
+# ==========================================
 # SESSION STATE
+# ==========================================
+
 st.session_state.setdefault("user", None)
 st.session_state.setdefault("auth_tab", "Login")
+st.session_state.setdefault("prediction_history", [])
+st.session_state.setdefault("history_counter", 0)
+st.session_state.setdefault("opened_history_id", None)
 
 
+# ==========================================
 # LOGIN DAN REGISTER
+# ==========================================
+
 def show_auth():
     st.markdown("""
     <style>
@@ -198,7 +214,10 @@ def show_auth():
                 st.rerun()
 
 
+# ==========================================
 # CEK LOGIN
+# ==========================================
+
 if st.session_state.user is None:
     show_auth()
     st.stop()
@@ -206,7 +225,10 @@ if st.session_state.user is None:
 user = st.session_state.user
 
 
+# ==========================================
 # LOAD MODEL
+# ==========================================
+
 @st.cache_resource
 def load_model():
     return tuple(
@@ -237,7 +259,10 @@ except Exception as e:
     st.stop()
 
 
+# ==========================================
 # FUNGSI BANTUAN
+# ==========================================
+
 def calculate_sentiment(df):
     labels = df["sentiment"].astype(str).str.strip().str.lower()
 
@@ -247,7 +272,10 @@ def calculate_sentiment(df):
     return int(positif), int(negatif)
 
 
+# ==========================================
 # DASHBOARD HASIL PREDIKSI
+# ==========================================
+
 def show_dashboard(df):
     total = len(df)
 
@@ -318,13 +346,21 @@ def show_dashboard(df):
     )
 
 
+# ==========================================
 # SIDEBAR
+# ==========================================
+
 st.sidebar.title("ReviewInsight")
 st.sidebar.caption("Sentiment Analysis System")
 st.sidebar.divider()
 
 st.sidebar.write(f"👤 **{user['nama']}**")
 st.sidebar.caption(f"Username: {user['username']}")
+
+menu = st.sidebar.radio(
+    "Menu",
+    ["Prediksi Sentimen", "Riwayat Prediksi"]
+)
 
 if st.sidebar.button(
     "Logout",
@@ -335,101 +371,211 @@ if st.sidebar.button(
     st.rerun()
 
 
+# ==========================================
 # HALAMAN PREDIKSI
-st.title("ReviewInsight")
-st.write("Sistem Analisis Sentimen Ulasan Shopee")
-st.divider()
+# ==========================================
 
-st.subheader("Informasi Dataset")
+if menu == "Prediksi Sentimen":
 
-prep = report["preprocessing"]
-deleted = prep["total_awal"] - prep["total_akhir"]
+    st.title("ReviewInsight")
+    st.write("Sistem Analisis Sentimen Ulasan Shopee")
+    st.divider()
 
-c1, c2, c3 = st.columns(3)
+    st.subheader("Informasi Dataset")
 
-c1.metric("Data Awal", f"{prep['total_awal']:,}")
-c2.metric("Data Dihapus", f"{deleted:,}")
-c3.metric("Data Akhir", f"{prep['total_akhir']:,}")
+    prep = report["preprocessing"]
+    deleted = prep["total_awal"] - prep["total_akhir"]
 
-st.divider()
+    c1, c2, c3 = st.columns(3)
 
-st.subheader("Hasil Training Model")
+    c1.metric("Data Awal", f"{prep['total_awal']:,}")
+    c2.metric("Data Dihapus", f"{deleted:,}")
+    c3.metric("Data Akhir", f"{prep['total_akhir']:,}")
 
-evaluation = pd.DataFrame([
-    {
-        "Algoritma": name,
-        "Accuracy": f"{metrics['accuracy'] * 100:.2f}%"
-    }
-    for name, metrics in report["evaluation"].items()
-])
+    st.divider()
 
-st.dataframe(
-    evaluation,
-    use_container_width=True,
-    hide_index=True
-)
+    st.subheader("Hasil Training Model")
 
-st.divider()
+    evaluation = pd.DataFrame([
+        {
+            "Algoritma": name,
+            "Accuracy": f"{metrics['accuracy'] * 100:.2f}%"
+        }
+        for name, metrics in report["evaluation"].items()
+    ])
 
-st.subheader("Prediksi Sentimen")
-st.write("Upload dataset untuk melakukan prediksi sentimen.")
+    st.dataframe(
+        evaluation,
+        use_container_width=True,
+        hide_index=True
+    )
 
-uploaded_file = st.file_uploader(
-    "Pilih file CSV",
-    type=["csv"],
-    label_visibility="collapsed"
-)
+    st.divider()
+
+    st.subheader("Prediksi Sentimen")
+    st.write("Upload dataset untuk melakukan prediksi sentimen.")
+
+    uploaded_file = st.file_uploader(
+        "Pilih file CSV",
+        type=["csv"],
+        label_visibility="collapsed"
+    )
+
+    # PROSES PREDIKSI
+    if st.button(
+        "Proses Prediksi",
+        type="primary",
+        use_container_width=True
+    ):
+        if uploaded_file is None:
+            st.warning("Silakan upload file CSV terlebih dahulu.")
+
+        else:
+            try:
+                df = pd.read_csv(uploaded_file)
+
+                if "ulasan" not in df.columns:
+                    st.error("Dataset harus memiliki kolom bernama 'ulasan'.")
+
+                else:
+                    df = df.dropna(subset=["ulasan"]).copy()
+                    df["ulasan"] = df["ulasan"].astype(str)
+
+                    with st.spinner("Melakukan preprocessing dan prediksi..."):
+                        df["cleaned_text"] = preprocess_texts(
+                            df["ulasan"].tolist()
+                        )
+
+                        df = df[
+                            df["cleaned_text"].str.strip() != ""
+                        ].copy()
+
+                        if df.empty:
+                            st.error(
+                                "Tidak ada ulasan yang tersisa setelah preprocessing."
+                            )
+
+                        else:
+                            X = vectorizer.transform(df["cleaned_text"])
+                            df["sentiment"] = model.predict(X)
+
+                            # SIMPAN RIWAYAT SEMENTARA
+                            st.session_state.history_counter += 1
+
+                            history_item = {
+                                "id": st.session_state.history_counter,
+                                "file_name": uploaded_file.name,
+                                "prediction_date": pd.Timestamp.now(
+                                    tz="Asia/Jakarta"
+                                ),
+                                "result_df": df.copy()
+                            }
+
+                            st.session_state.prediction_history.insert(
+                                0, history_item
+                            )
+
+                            # Maksimal 10 riwayat terbaru
+                            st.session_state.prediction_history = (
+                                st.session_state.prediction_history[:10]
+                            )
+
+                            st.session_state.result_df = df.copy()
+
+                            st.success(
+                                "Prediksi sentimen berhasil dilakukan dan masuk ke riwayat!"
+                            )
+
+            except Exception as e:
+                st.error(f"Terjadi kesalahan: {e}")
+
+    # TAMPILKAN HASIL
+    if "result_df" in st.session_state:
+        st.divider()
+        show_dashboard(st.session_state.result_df)
 
 
-# PROSES PREDIKSI
-if st.button(
-    "Proses Prediksi",
-    type="primary",
-    use_container_width=True
-):
-    if uploaded_file is None:
-        st.warning("Silakan upload file CSV terlebih dahulu.")
+# ==========================================
+# HALAMAN RIWAYAT PREDIKSI
+# ==========================================
+
+else:
+    st.title("Riwayat Prediksi")
+    st.write("Daftar hasil analisis sentimen yang pernah dilakukan.")
+    st.divider()
+
+    history = st.session_state.prediction_history
+
+    if not history:
+        st.info("Belum ada riwayat prediksi.")
 
     else:
-        try:
-            df = pd.read_csv(uploaded_file)
+        history_data = []
 
-            if "ulasan" not in df.columns:
-                st.error("Dataset harus memiliki kolom bernama 'ulasan'.")
+        for item in history:
+            positif, negatif = calculate_sentiment(item["result_df"])
 
-            else:
-                df = df.dropna(subset=["ulasan"]).copy()
-                df["ulasan"] = df["ulasan"].astype(str)
+            history_data.append({
+                "ID": item["id"],
+                "Nama File": item["file_name"],
+                "Tanggal Prediksi": item["prediction_date"].strftime(
+                    "%d %b %Y (%H.%M WIB)"
+                ),
+                "Total Ulasan": len(item["result_df"]),
+                "Positif": positif,
+                "Negatif": negatif
+            })
 
-                with st.spinner("Melakukan preprocessing dan prediksi..."):
-                    df["cleaned_text"] = preprocess_texts(
-                        df["ulasan"].tolist()
-                    )
+        st.dataframe(
+            pd.DataFrame(history_data),
+            use_container_width=True,
+            hide_index=True
+        )
 
-                    df = df[
-                        df["cleaned_text"].str.strip() != ""
-                    ].copy()
+        st.divider()
+        st.subheader("Buka Hasil Prediksi")
 
-                    if df.empty:
-                        st.error(
-                            "Tidak ada ulasan yang tersisa setelah preprocessing."
-                        )
+        selected_id = st.selectbox(
+            "Pilih riwayat yang ingin dibuka",
+            options=[item["id"] for item in history],
+            format_func=lambda value: next(
+                f'{item["file_name"]} - '
+                f'{item["prediction_date"].strftime("%d %b %Y %H.%M")}'
+                for item in history if item["id"] == value
+            )
+        )
 
-                    else:
-                        X = vectorizer.transform(df["cleaned_text"])
-                        df["sentiment"] = model.predict(X)
+        col1, col2 = st.columns(2)
 
-                        st.session_state.result_df = df
+        with col1:
+            if st.button("Buka Dashboard", use_container_width=True):
+                st.session_state.opened_history_id = selected_id
 
-                        st.success(
-                            "Prediksi sentimen berhasil dilakukan!"
-                        )
+        with col2:
+            if st.button("Hapus Riwayat", use_container_width=True):
+                st.session_state.prediction_history = [
+                    item for item in history
+                    if item["id"] != selected_id
+                ]
 
-        except Exception as e:
-            st.error(f"Terjadi kesalahan: {e}")
+                if st.session_state.opened_history_id == selected_id:
+                    st.session_state.opened_history_id = None
 
+                st.rerun()
 
-# TAMPILKAN HASIL
-if "result_df" in st.session_state:
-    st.divider()
-    show_dashboard(st.session_state.result_df)
+        # TAMPILKAN DASHBOARD DARI RIWAYAT
+        opened_id = st.session_state.opened_history_id
+
+        if opened_id is not None:
+            selected_history = next(
+                (
+                    item for item in st.session_state.prediction_history
+                    if item["id"] == opened_id
+                ),
+                None
+            )
+
+            if selected_history:
+                st.divider()
+                st.subheader("Hasil Dashboard")
+                show_dashboard(selected_history["result_df"])
